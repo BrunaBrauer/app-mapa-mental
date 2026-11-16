@@ -20,6 +20,10 @@ assert.match(richText, /onKeyDown=\{event => \{ event\.stopPropagation\(\);/, 'T
 assert.match(editor, /<MapCanvas key=\{active\.id\}/, 'Opening another map resets the canvas viewport');
 assert.match(canvas, /useNodesInitialized\(\)/, 'Opening a map waits for node measurements before the final fit');
 assert.match(nodeView, /handledEditRequest\.current = key;[\s\S]*?setSelectPlaceholder\(true\); setEditing\(true\)/, 'A late edit request also opens the new node editor');
+assert.match(editor, /const editNewNode = useCallback\([\s\S]*?window\.setTimeout\(\(\) => setEditRequest/, 'Node creation waits for the pointer event before focusing the editor');
+assert.match(editor, /fontFamily: parent\.fontFamily[\s\S]*?fontSize: parent\.fontSize/, 'New children inherit their parent font and letter size');
+assert.match(richText, /onClick=\{compact \? wordAtClick : undefined\}/, 'Correction suggestions open from a left click on the word');
+assert.match(richText, /rich-proof-language[\s\S]*?Idioma[\s\S]*?issues\.filter/, 'The correction menu places language before suggestions');
 assert.match(css, /caret-color:var\(--accent\)/, 'The insertion caret must remain visible');
 assert.match(css, /react-flow__node\.draggable\.dragging \.mind-node\{cursor:grabbing\}/, 'Dragging must expose a stable cursor');
 assert.match(canvas, /map\.siblingReorder !== false && requested\.size === 1/, 'Aligned reordering is enabled by default and can be disabled');

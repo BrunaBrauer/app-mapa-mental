@@ -1,7 +1,7 @@
 'use client';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Bold, Check, Italic, Languages, LoaderCircle, Strikethrough, Underline, X } from 'lucide-react';
+import { Bold, Check, Italic, Languages, Strikethrough, Underline, X } from 'lucide-react';
 import { readRichText, replaceRichTextPhrase, richTextHtml } from '../lib/rich-text';
 import { normalizeProofIssues, type ProofIssue, type ProofLanguage } from '../lib/proofreading';
 import type { RichRun } from '../types';
@@ -23,6 +23,9 @@ const RichTextEditor = forwardRef<RichTextEditorHandle, Props>(function RichText
   const [reviewOpen, setReviewOpen] = useState(false);
   const [reviewBusy, setReviewBusy] = useState(false);
   const [reviewError, setReviewError] = useState('');
+  const [clickedWord, setClickedWord] = useState('');
+  const [menuPoint, setMenuPoint] = useState({ x: 18, y: 18 });
+  const mountedAt = useRef(Date.now());
   useLayoutEffect(() => {
     if (!editor.current) return;
     const key = JSON.stringify({ text, runs });
@@ -39,6 +42,17 @@ const RichTextEditor = forwardRef<RichTextEditorHandle, Props>(function RichText
         current?.removeAllRanges(); current?.addRange(range);
         selection.current = range.cloneRange();
       }
+      const retry = window.setTimeout(() => {
+        if (editor.current && !editor.current.contains(document.activeElement) && Date.now() - mountedAt.current < 500) {
+          editor.current.focus();
+          if (selectAllOnFocus) {
+            const range = document.createRange(); range.selectNodeContents(editor.current);
+            const current = window.getSelection(); current?.removeAllRanges(); current?.addRange(range);
+            selection.current = range.cloneRange();
+          }
+        }
+      }, 80);
+      return () => window.clearTimeout(retry);
     }
   }, [nodeId, autoFocus, selectAllOnFocus, text, runs]);
   const rememberSelection = () => {
@@ -165,24 +179,24 @@ const RichTextEditor = forwardRef<RichTextEditorHandle, Props>(function RichText
       }
     }
   };
-  const reviewText = useCallback(async (manual: boolean) => {
+  const reviewText = useCallback(async (manual: boolean, requestedLanguage: ProofLanguage = language) => {
     if (!editor.current) return;
     const source = readRichText(editor.current).map(run => run.text).join('').trim();
     if (!source || source.length > 1000 || !manual && (source.length < 12 || ['Nova ideia', 'Nova etapa', 'Ideia central', 'Ideia flutuante'].includes(source))) return;
     if (process.env.NEXT_PUBLIC_STORAGE_MODE !== 'cloud') { if (manual) { setReviewError('A revisão gramatical por IA requer uma conta conectada. O corretor do navegador continua disponível.'); setReviewOpen(true); } return; }
-    const signature = `${language}:${source}`;
-    if (!manual && signature === lastReviewed.current) return;
+    const signature = `${requestedLanguage}:${source}`;
+    if (signature === lastReviewed.current) { if (manual) setReviewOpen(true); return; }
     reviewController.current?.abort();
     const controller = new AbortController(); reviewController.current = controller;
     lastReviewAttempt.current = Date.now();
     setReviewBusy(true); setReviewError('');
     try {
-      const response = await fetch('/api/proofread', { method: 'POST', signal: controller.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: source, language }) });
+      const response = await fetch('/api/proofread', { method: 'POST', signal: controller.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: source, language: requestedLanguage }) });
       const result = await response.json() as { issues?: unknown; error?: string };
       if (!response.ok) throw new Error(result.error || 'Não foi possível revisar o texto.');
       if (!editor.current || readRichText(editor.current).map(run => run.text).join('').trim() !== source) return;
       const found = normalizeProofIssues(result.issues, source);
-      lastReviewed.current = signature; setIssues(found); setReviewOpen(manual || found.length > 0);
+      lastReviewed.current = signature; setIssues(found); if (manual) setReviewOpen(true);
     } catch (error) {
       if (controller.signal.aborted) return;
       if (manual) { setReviewError(error instanceof Error ? error.message : 'Não foi possível revisar o texto.'); setReviewOpen(true); }
@@ -207,6 +221,24 @@ const RichTextEditor = forwardRef<RichTextEditorHandle, Props>(function RichText
     lastReviewed.current = '';
     editor.current.focus();
   };
+  const wordAtClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    const root = editor.current;
+    if (!root || event.button !== 0) return;
+    const selection = window.getSelection();
+    const selectedText = selection && !selection.isCollapsed && root.contains(selection.anchorNode) ? selection.toString().trim() : '';
+    const range = selectedText ? selection!.getRangeAt(0) : document.caretRangeFromPoint?.(event.clientX, event.clientY);
+    if (!range || !root.contains(range.startContainer)) return;
+    const before = document.createRange(); before.selectNodeContents(root); before.setEnd(range.startContainer, range.startOffset);
+    const offset = before.toString().length;
+    const source = root.textContent || '';
+    const words = [...source.matchAll(/[\p{L}\p{M}]+(?:['’\-][\p{L}\p{M}]+)*/gu)];
+    const match = words.find(word => (selectedText ? word[0] === selectedText : true) && offset >= (word.index || 0) && offset <= (word.index || 0) + word[0].length);
+    if (!match) return;
+    setClickedWord(match[0]);
+    setMenuPoint({ x: Math.max(8, Math.min(event.clientX, window.innerWidth - 280)), y: Math.max(8, Math.min(event.clientY + 12, window.innerHeight - 240)) });
+    setReviewOpen(true);
+    if (lastReviewed.current !== `${language}:${source.trim()}`) void reviewText(true);
+  };
   const getSelectionMetric = (kind: 'fontSize' | 'lineSpacing' | 'letterSpacing') => {
     const range = selection.current;
     if (!range || range.collapsed || !editor.current?.contains(range.startContainer)) return null;
@@ -229,9 +261,8 @@ const RichTextEditor = forwardRef<RichTextEditorHandle, Props>(function RichText
       <button type="button" onMouseDown={event => event.preventDefault()} onClick={() => { if (/^#[0-9a-f]{6}$/i.test(color)) command('hiliteColor', color); }}>Grifar</button>
       <button type="button" onMouseDown={event => event.preventDefault()} onClick={() => command('hiliteColor', 'transparent')}>Sem grifo</button>
     </div>}
-    <div ref={editor} className="rich-editable nodrag" contentEditable spellCheck lang={language} role="textbox" aria-label="Texto formatado do nó" aria-multiline="true" suppressContentEditableWarning onInput={() => { setIssues([]); setReviewOpen(false); if (pending.current) clearTimeout(pending.current); pending.current = setTimeout(save, 450); }} onMouseUp={() => { paintSpan.current = null; rememberSelection(); }} onKeyUp={() => { paintSpan.current = null; rememberSelection(); }} onBlur={event => { save(); onDone?.(event.relatedTarget); }} onPaste={event => { event.preventDefault(); document.execCommand('insertText', false, event.clipboardData.getData('text/plain')); }} onKeyDown={event => { event.stopPropagation(); if (compact && event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); editor.current?.blur(); } if (event.key === 'Escape') editor.current?.blur(); }} />
-    {compact && <div className="rich-proof-controls nodrag nopan nowheel"><Languages size={13}/><select aria-label="Idioma da correção" value={language} onChange={event => { onLanguageChange?.(event.target.value as ProofLanguage); setIssues([]); setReviewOpen(false); editor.current?.focus(); }}><option value="pt-BR">Português (Brasil)</option><option value="en-US">English (US)</option></select><button type="button" onMouseDown={event => event.preventDefault()} onClick={() => void reviewText(true)} disabled={reviewBusy} title="Revisar ortografia e gramática"><span>{reviewBusy ? 'Revisando…' : 'Revisar escrita'}</span>{reviewBusy ? <LoaderCircle size={12} className="spin"/> : issues.length > 0 ? <b>{issues.length}</b> : null}</button>{issues.length > 0 && <button type="button" aria-label="Mostrar sugestões" onMouseDown={event => event.preventDefault()} onClick={() => setReviewOpen(true)}>{issues.length} sugestão(ões)</button>}</div>}
-    {compact && reviewOpen && typeof document !== 'undefined' && createPortal(<div className={`rich-proof-panel ${editor.current?.closest(".app-shell.dark") ? "dark" : ""}`} role="dialog" aria-label="Sugestões de correção"><div className="rich-proof-header"><strong>Revisão de escrita</strong><button type="button" aria-label="Fechar sugestões" onMouseDown={event => event.preventDefault()} onClick={() => setReviewOpen(false)}><X size={15}/></button></div>{reviewError && <p role="alert">{reviewError}</p>}{!reviewError && !issues.length && <p>Nenhuma correção sugerida.</p>}{issues.map((issue, index) => <div className="rich-proof-issue" key={`${issue.original}:${index}`}><small>{issue.kind === 'grammar' ? 'Gramática' : 'Ortografia'}</small><strong>{issue.original}</strong>{issue.reason && <p>{issue.reason}</p>}<div>{issue.suggestions.map(suggestion => <button type="button" key={suggestion} onMouseDown={event => event.preventDefault()} onClick={() => applySuggestion(issue, suggestion)}><Check size={13}/>{suggestion}</button>)}</div></div>)}<small>As sugestões podem conter erros. Confira antes de aplicar.</small></div>, document.body)}
+    <div ref={editor} className="rich-editable nodrag" contentEditable spellCheck lang={language} role="textbox" aria-label="Texto formatado do nó" aria-multiline="true" suppressContentEditableWarning onInput={() => { setIssues([]); setReviewOpen(false); if (pending.current) clearTimeout(pending.current); pending.current = setTimeout(save, 450); }} onClick={compact ? wordAtClick : undefined} onMouseUp={() => { paintSpan.current = null; rememberSelection(); }} onKeyUp={() => { paintSpan.current = null; rememberSelection(); }} onBlur={event => { if (autoFocus && Date.now() - mountedAt.current < 250 && !(event.relatedTarget instanceof Element && event.relatedTarget.closest('.node-quick-toolbar'))) { window.setTimeout(() => editor.current?.focus(), 0); return; } save(); onDone?.(event.relatedTarget); }} onPaste={event => { event.preventDefault(); document.execCommand('insertText', false, event.clipboardData.getData('text/plain')); }} onKeyDown={event => { event.stopPropagation(); if (compact && event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); editor.current?.blur(); } if (event.key === 'Escape') editor.current?.blur(); }} />
+    {compact && reviewOpen && typeof document !== 'undefined' && createPortal(<div className={`rich-proof-panel ${editor.current?.closest('.app-shell.dark') ? 'dark' : ''}`} style={{ left: menuPoint.x, top: menuPoint.y, right: 'auto', bottom: 'auto' }} role="dialog" aria-label="Sugestões de correção"><div className="rich-proof-header"><strong>Corrigir: {clickedWord}</strong><button type="button" aria-label="Fechar sugestões" onMouseDown={event => event.preventDefault()} onClick={() => setReviewOpen(false)}><X size={15}/></button></div><label className="rich-proof-language"><Languages size={14}/> Idioma<select aria-label="Idioma da correção" value={language} onChange={event => { const nextLanguage = event.target.value as ProofLanguage; onLanguageChange?.(nextLanguage); setIssues([]); lastReviewed.current = ''; void reviewText(true, nextLanguage); }}><option value="pt-BR">Português (Brasil)</option><option value="en-US">English (US)</option></select></label>{reviewBusy && <p>Buscando correções…</p>}{reviewError && <p role="alert">{reviewError}</p>}{!reviewBusy && !reviewError && !issues.some(issue => issue.original.toLocaleLowerCase().includes(clickedWord.toLocaleLowerCase())) && <p>Nenhuma correção sugerida para esta palavra.</p>}{issues.filter(issue => issue.original.toLocaleLowerCase().includes(clickedWord.toLocaleLowerCase())).map((issue, index) => <div className="rich-proof-issue" key={`${issue.original}:${index}`}><small>{issue.kind === 'grammar' ? 'Gramática' : 'Ortografia'}</small><strong>{issue.original}</strong>{issue.reason && <p>{issue.reason}</p>}<div>{issue.suggestions.map(suggestion => <button type="button" key={suggestion} onMouseDown={event => event.preventDefault()} onClick={() => { applySuggestion(issue, suggestion); setReviewOpen(false); }}><Check size={13}/>{suggestion}</button>)}</div></div>)}</div>, document.body)}
   </div>;
 });
 export default RichTextEditor;
