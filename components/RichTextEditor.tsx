@@ -26,6 +26,7 @@ const RichTextEditor = forwardRef<RichTextEditorHandle, Props>(function RichText
   const [clickedWord, setClickedWord] = useState('');
   const [menuPoint, setMenuPoint] = useState({ x: 18, y: 18 });
   const mountedAt = useRef(Date.now());
+  const proofHighlight = useRef<Highlight | null>(null);
   useLayoutEffect(() => {
     if (!editor.current) return;
     const key = JSON.stringify({ text, runs });
@@ -182,7 +183,7 @@ const RichTextEditor = forwardRef<RichTextEditorHandle, Props>(function RichText
   const reviewText = useCallback(async (manual: boolean, requestedLanguage: ProofLanguage = language) => {
     if (!editor.current) return;
     const source = readRichText(editor.current).map(run => run.text).join('').trim();
-    if (!source || source.length > 1000 || !manual && (source.length < 12 || ['Nova ideia', 'Nova etapa', 'Ideia central', 'Ideia flutuante'].includes(source))) return;
+    if (!source || source.length > 1000 || !manual && (source.length < 3 || ['Nova ideia', 'Nova etapa', 'Ideia central', 'Ideia flutuante'].includes(source))) return;
     if (process.env.NEXT_PUBLIC_STORAGE_MODE !== 'cloud') { if (manual) { setReviewError('A revisão gramatical por IA requer uma conta conectada. O corretor do navegador continua disponível.'); setReviewOpen(true); } return; }
     const signature = `${requestedLanguage}:${source}`;
     if (signature === lastReviewed.current) { if (manual) setReviewOpen(true); return; }
@@ -203,11 +204,47 @@ const RichTextEditor = forwardRef<RichTextEditorHandle, Props>(function RichText
     } finally { if (reviewController.current === controller) { reviewController.current = null; setReviewBusy(false); } }
   }, [language]);
   useEffect(() => {
-    if (!compact || !autoFocus || text.trim().length < 12) return;
-    const delay = Math.max(4000, 10_500 - (Date.now() - lastReviewAttempt.current));
+    if (!compact || !autoFocus || text.trim().length < 3) return;
+    const delay = Math.max(text.trim().length < 12 ? 1600 : 4000, 10_500 - (Date.now() - lastReviewAttempt.current));
     const timer = setTimeout(() => { void reviewText(false); }, delay);
     return () => clearTimeout(timer);
   }, [compact, autoFocus, text, language, reviewText]);
+  useEffect(() => {
+    if (!compact || !editor.current || !('highlights' in CSS) || typeof Highlight === 'undefined') return;
+    const root = editor.current;
+    // Turbopack's CSS parser does not yet understand ::highlight, so register the fixed rule in the browser.
+    const style = document.createElement('style');
+    style.textContent = '::highlight(nodum-spelling){text-decoration:underline wavy #e03131;text-decoration-thickness:1.5px;text-underline-offset:3px}';
+    document.head.appendChild(style);
+    const source = root.textContent || '';
+    const ranges: Range[] = [];
+    // CSS Highlights marks the exact text range without adding spans to contentEditable.
+    for (const issue of issues) {
+      const start = source.indexOf(issue.original);
+      if (start < 0 || source.indexOf(issue.original, start + issue.original.length) !== -1) continue;
+      const end = start + issue.original.length;
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      let node = walker.nextNode(); let offset = 0;
+      let first: { node: Node; offset: number } | null = null;
+      let last: { node: Node; offset: number } | null = null;
+      while (node) {
+        const length = node.textContent?.length || 0;
+        if (!first && start >= offset && start < offset + length) first = { node, offset: start - offset };
+        if (end > offset && end <= offset + length) { last = { node, offset: end - offset }; break; }
+        offset += length; node = walker.nextNode();
+      }
+      if (first && last) {
+        const range = document.createRange();
+        range.setStart(first.node, first.offset); range.setEnd(last.node, last.offset);
+        ranges.push(range);
+      }
+    }
+    const highlight = ranges.length ? new Highlight(...ranges) : null;
+    proofHighlight.current = highlight;
+    if (highlight) CSS.highlights.set('nodum-spelling', highlight);
+    else CSS.highlights.delete('nodum-spelling');
+    return () => { if (proofHighlight.current === highlight) CSS.highlights.delete('nodum-spelling'); style.remove(); };
+  }, [compact, issues]);
   useEffect(() => () => reviewController.current?.abort(), []);
   const applySuggestion = (issue: ProofIssue, replacement: string) => {
     if (!editor.current) return;

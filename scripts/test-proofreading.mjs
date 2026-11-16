@@ -17,5 +17,8 @@ assert.match(canvas, /editRequestKey: editRequest\?\.id === item\.id/, 'Edit req
 assert.match(richEditor, /selectNodeContents\(editor\.current\)/, 'Placeholder is selected for immediate replacement');
 assert.match(richEditor, /contentEditable spellCheck lang=\{language\}/, 'Native spellcheck follows the node language');
 assert.match(richEditor, /setTimeout\(\(\) => \{ void reviewText\(false\); \}, delay\)/, 'Grammar review waits for a pause in typing');
-assert.match(richEditor, /Math\.max\(4000, 10_500 -/, 'Automatic review respects the request cooldown');
+assert.match(richEditor, /text\.trim\(\)\.length < 12 \? 1600 : 4000/, 'Single misspelled words are reviewed after a short pause');
+assert.match(richEditor, /10_500 - \(Date\.now\(\) - lastReviewAttempt\.current\)/, 'Automatic review respects the request cooldown');
+assert.match(richEditor, /CSS\.highlights\.set\('nodum-spelling', highlight\)/, 'Proofreading visually marks the exact error range');
+assert.match(richEditor, /::highlight\(nodum-spelling\)\{text-decoration:underline wavy #e03131/, 'The error indicator is a red wavy underline');
 console.log('Proofreading: suggestions validated, rich formatting retained, and new-node focus wired.');
