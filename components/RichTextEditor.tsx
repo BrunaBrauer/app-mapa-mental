@@ -18,6 +18,7 @@ const RichTextEditor = forwardRef<RichTextEditorHandle, Props>(function RichText
   const lastSubmitted = useRef('');
   const reviewController = useRef<AbortController | null>(null);
   const lastReviewed = useRef('');
+  const inFlightSignature = useRef('');
   const lastReviewAttempt = useRef(0);
   const [issues, setIssues] = useState<ProofIssue[]>([]);
   const [reviewOpen, setReviewOpen] = useState(false);
@@ -187,11 +188,16 @@ const RichTextEditor = forwardRef<RichTextEditorHandle, Props>(function RichText
     if (process.env.NEXT_PUBLIC_STORAGE_MODE !== 'cloud') { if (manual) { setReviewError('A revisão gramatical por IA requer uma conta conectada. O corretor do navegador continua disponível.'); setReviewOpen(true); } return; }
     const signature = `${requestedLanguage}:${source}`;
     if (signature === lastReviewed.current) { if (manual) setReviewOpen(true); return; }
+    if (signature === inFlightSignature.current) { if (manual) setReviewOpen(true); return; }
     reviewController.current?.abort();
     const controller = new AbortController(); reviewController.current = controller;
-    lastReviewAttempt.current = Date.now();
+    inFlightSignature.current = signature;
     setReviewBusy(true); setReviewError('');
     try {
+      const wait = Math.max(0, 10_500 - (Date.now() - lastReviewAttempt.current));
+      if (wait) await new Promise(resolve => setTimeout(resolve, wait));
+      if (controller.signal.aborted || !editor.current || readRichText(editor.current).map(run => run.text).join('').trim() !== source) return;
+      lastReviewAttempt.current = Date.now();
       const response = await fetch('/api/proofread', { method: 'POST', signal: controller.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: source, language: requestedLanguage }) });
       const result = await response.json() as { issues?: unknown; error?: string };
       if (!response.ok) throw new Error(result.error || 'Não foi possível revisar o texto.');
@@ -201,7 +207,7 @@ const RichTextEditor = forwardRef<RichTextEditorHandle, Props>(function RichText
     } catch (error) {
       if (controller.signal.aborted) return;
       if (manual) { setReviewError(error instanceof Error ? error.message : 'Não foi possível revisar o texto.'); setReviewOpen(true); }
-    } finally { if (reviewController.current === controller) { reviewController.current = null; setReviewBusy(false); } }
+    } finally { if (reviewController.current === controller) { reviewController.current = null; inFlightSignature.current = ''; setReviewBusy(false); } }
   }, [language]);
   useEffect(() => {
     if (!compact || !autoFocus || text.trim().length < 3) return;

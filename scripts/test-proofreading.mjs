@@ -4,7 +4,10 @@ import ts from 'typescript';
 
 const source = await readFile('lib/proofreading.ts', 'utf8');
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
-const { normalizeProofIssues } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
+const { normalizeProofIssues, proofreadGenerationConfig } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
+assert.equal(proofreadGenerationConfig.responseMimeType, 'application/json', 'generateContent requests JSON in its own generationConfig');
+assert.equal(proofreadGenerationConfig.responseSchema.properties.issues.type, 'ARRAY', 'The provider receives the native array schema');
+assert.equal(proofreadGenerationConfig.responseFormat, undefined, 'Interactions responseFormat is not sent to generateContent');
 const text = 'A equipe estão pronta.';
 assert.deepEqual(normalizeProofIssues([{ original: 'estão', suggestions: ['está', 'encontra-se'], reason: 'Concordância verbal.', kind: 'grammar' }], text), [{ original: 'estão', suggestions: ['está', 'encontra-se'], reason: 'Concordância verbal.', kind: 'grammar' }]);
 assert.deepEqual(normalizeProofIssues([{ original: 'não existe', suggestions: ['existe'], kind: 'orthography' }], text), []);
@@ -20,5 +23,6 @@ assert.match(richEditor, /setTimeout\(\(\) => \{ void reviewText\(false\); \}, d
 assert.match(richEditor, /text\.trim\(\)\.length < 12 \? 1600 : 4000/, 'Single misspelled words are reviewed after a short pause');
 assert.match(richEditor, /10_500 - \(Date\.now\(\) - lastReviewAttempt\.current\)/, 'Automatic review respects the request cooldown');
 assert.match(richEditor, /CSS\.highlights\.set\('nodum-spelling', highlight\)/, 'Proofreading visually marks the exact error range');
+assert.match(richEditor, /signature === inFlightSignature\.current/, 'Clicking a word reuses an in-flight review instead of hitting the rate limit');
 assert.match(richEditor, /::highlight\(nodum-spelling\)\{text-decoration:underline wavy #e03131/, 'The error indicator is a red wavy underline');
 console.log('Proofreading: suggestions validated, rich formatting retained, and new-node focus wired.');

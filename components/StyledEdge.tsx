@@ -15,8 +15,8 @@ function Endpoint({ symbol, x, y, color, width, position }: { symbol?: LineStyle
 export default function StyledEdge(props: EdgeProps & { data?: { line?: LineStyle; route?: 'horizontal-tree' | 'vertical-tree' | 'inline-underline' } }) {
   const line = props.data?.line;
   const points = { sourceX: props.sourceX, sourceY: props.sourceY, targetX: props.targetX, targetY: props.targetY, sourcePosition: props.sourcePosition, targetPosition: props.targetPosition };
-  const [path, labelX, labelY] = props.data?.route === 'inline-underline' && Math.abs(props.sourceY - props.targetY) <= 2
-    ? [`M ${props.sourceX} ${props.sourceY} H ${props.targetX}`, (props.sourceX + props.targetX) / 2, props.sourceY]
+  const [path, labelX, labelY] = props.data?.route === 'inline-underline'
+    ? [`M ${props.sourceX} ${props.sourceY} L ${props.targetX} ${props.targetY}`, (props.sourceX + props.targetX) / 2, (props.sourceY + props.targetY) / 2]
     : props.data?.route === 'horizontal-tree'
     ? treeEdgePath(points, props.sourcePosition === Position.Left ? 'left' : 'right')
     : props.data?.route === 'vertical-tree'

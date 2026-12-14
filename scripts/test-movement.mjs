@@ -77,7 +77,7 @@ const messy = { ...map, nodes: nodes.map(node => node.id === 'leaf' ? { ...node,
 const organized = reorganizeBranch(messy, 'branch', false);
 assert.equal(organized.nodes.find(node => node.id === 'root').x, 0);
 assert.equal(organized.nodes.find(node => node.id === 'other').y, 200);
-assert.equal(organized.nodes.find(node => node.id === 'leaf').x, organized.nodes.find(node => node.id === 'branch').x + visualSize(organized.nodes.find(node => node.id === 'branch')).width + 54);
+assert.equal(organized.nodes.find(node => node.id === 'leaf').x, organized.nodes.find(node => node.id === 'branch').x + visualSize(organized.nodes.find(node => node.id === 'branch')).width + 64);
 assert.equal(organized.nodes.find(node => node.id === 'leaf').y, 0);
 const lockedOrganized = reorganizeBranch({ ...messy, nodes: messy.nodes.map(node => node.id === 'leaf' ? { ...node, positionLocked: true } : node) }, 'branch', true);
 assert.equal(lockedOrganized.nodes.find(node => node.id === 'leaf').y, 400);

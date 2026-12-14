@@ -8,7 +8,7 @@ const { updateNodeMapLink, mapLinksForNode } = await import(url(await compile('l
 const [editor, canvas, nodeView, toolbar] = await Promise.all(['components/Editor.tsx', 'components/MapCanvas.tsx', 'components/MindNodeView.tsx', 'components/NodeQuickToolbar.tsx'].map(path => readFile(path, 'utf8')));
 assert.match(toolbar, /action\('maps'\)/, 'O menu do nó abre o gerenciamento de vínculos.');
 assert.match(nodeView, /data\.onOpenLinkedMaps\?\.\(item\.id\)/, 'O indicador do nó abre o mapa vinculado.');
-assert.match(canvas, /onOpenLinkedMaps, onPatch/, 'O canvas encaminha o clique do indicador.');
+assert.match(canvas, /onAction, onOpenLinkedMaps, onVisual/, 'O canvas encaminha o clique do indicador.');
 assert.match(editor, /mapTrail\.length > 0 && <button/, 'A navegação oferece retorno ao mapa de origem.');
 const migrationUrl = url('export const migrateMapLayouts = map => map;');
 const serverCode = (await compile('lib/server-maps.ts')).replace("'./layout-migration'", JSON.stringify(migrationUrl));

@@ -1,6 +1,13 @@
 export type ProofLanguage = 'pt-BR' | 'en-US';
 export type ProofIssue = { original: string; suggestions: string[]; reason: string; kind: 'orthography' | 'grammar' };
 
+// generateContent expects responseMimeType/responseSchema inside generationConfig.
+export const proofreadGenerationConfig = {
+  maxOutputTokens: 800,
+  responseMimeType: 'application/json',
+  responseSchema: { type: 'OBJECT', properties: { issues: { type: 'ARRAY', items: { type: 'OBJECT', properties: { original: { type: 'STRING' }, suggestions: { type: 'ARRAY', items: { type: 'STRING' } }, reason: { type: 'STRING' }, kind: { type: 'STRING', enum: ['orthography', 'grammar'] } }, required: ['original', 'suggestions', 'reason', 'kind'] } } }, required: ['issues'] },
+};
+
 export function normalizeProofIssues(value: unknown, text: string): ProofIssue[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap(item => {

@@ -56,21 +56,21 @@ const measuredInline = packTreeLayout([inlineSource, inlineChild], 'horizontal',
 assert.ok(Math.abs(measuredInline[0].y + layoutSize(measuredInline[0]).height / 2 - measuredInline[1].y - 179) < 1, 'The measured text height realigns the underline');
 const spaced = [node('space-root', null, 180, 62), node('space-a', 'space-root', 150, 50, { x: 700 }), node('space-b', 'space-a', 140, 50, { x: 1400 })];
 const compact = packTreeLayout(spaced, 'horizontal');
-assert.equal(compact[1].x, compact[0].x + layoutSize(compact[0]).width + 54, 'The first level uses the compact connection gap');
-assert.equal(compact[2].x, compact[1].x + layoutSize(compact[1]).width + 54, 'An inherited oversized gap is compacted at the next level');
+assert.equal(compact[1].x, compact[0].x + layoutSize(compact[0]).width + 64, 'The first level leaves room for both branch controls');
+assert.equal(compact[2].x, compact[1].x + layoutSize(compact[1]).width + 64, 'An inherited oversized gap is compacted at the next level');
 const grown = packTreeLayout(spaced.map(item => item.id === 'space-a' ? { ...item, width: 330 } : item), 'horizontal');
-assert.equal(grown[2].x - grown[1].x, layoutSize(grown[1]).width + 54, 'A wider parent pushes its descendants while preserving the gap');
+assert.equal(grown[2].x - grown[1].x, layoutSize(grown[1]).width + 64, 'A wider parent pushes its descendants while preserving the gap');
 const measuredWidth = packTreeLayout(spaced, 'horizontal', new Map([['space-a', { width: 275, height: 50 }]]));
-assert.equal(measuredWidth[2].x - measuredWidth[1].x, 275 + 54, 'Actual rendered width governs the following level');
+assert.equal(measuredWidth[2].x - measuredWidth[1].x, 275 + 64, 'Actual rendered width governs the following level');
 const compactSpacing = packTreeLayout(spaced, 'horizontal', undefined, { x: 210, y: 82 });
 const wideSpacing = packTreeLayout(spaced, 'horizontal', undefined, { x: 320, y: 150 });
-assert.equal(compactSpacing[1].x - compactSpacing[0].x - layoutSize(compactSpacing[0]).width, 44, 'Compact spacing keeps a usable minimum connection channel');
+assert.equal(compactSpacing[1].x - compactSpacing[0].x - layoutSize(compactSpacing[0]).width, 64, 'Compact spacing keeps a usable minimum connection channel for branch controls');
 assert.equal(wideSpacing[1].x - wideSpacing[0].x - layoutSize(wideSpacing[0]).width, 114, 'Wide spacing remains available when selected');
 assert.deepEqual(packTreeLayout(compact, 'horizontal').map(item => item.x), compact.map(item => item.x), 'Compact columns remain stable on repeated layout');
 const mixedWidths = packTreeLayout([node('m-root', null, 180, 62), node('wide', 'm-root', 310, 60, { x: 800 }), node('narrow', 'm-root', 120, 60, { x: 800, y: 250 }), node('wide-child', 'wide', 130, 50, { x: 1600 }), node('narrow-child', 'narrow', 130, 50, { x: 1600, y: 250 })], 'horizontal');
 const byName = new Map(mixedWidths.map(item => [item.id, item]));
-assert.equal(byName.get('wide-child').x, byName.get('wide').x + 310 + 54, 'A wide parent determines only its own child position');
-assert.equal(byName.get('narrow-child').x, byName.get('narrow').x + 120 + 54, 'An unrelated wide branch does not lengthen the narrow branch');
+assert.equal(byName.get('wide-child').x, byName.get('wide').x + 310 + 64, 'A wide parent determines only its own child position');
+assert.equal(byName.get('narrow-child').x, byName.get('narrow').x + 120 + 64, 'An unrelated wide branch does not lengthen the narrow branch');
 for (let i = 0; i < mixedWidths.length; i++) for (let j = i + 1; j < mixedWidths.length; j++) assert.ok(!overlaps(mixedWidths[i], mixedWidths[j]), 'Compaction does not overlap neighboring branches');
 const verticalCompact = packTreeLayout([node('v-root', null, 180, 62), node('v-a', 'v-root', 150, 80, { y: 600 }), node('v-b', 'v-a', 140, 50, { y: 1200 })], 'down');
 assert.equal(verticalCompact[1].y, verticalCompact[0].y + layoutSize(verticalCompact[0]).height + 44, 'Vertical levels use the same minimum gap');
@@ -88,4 +88,26 @@ for (const child of horizontal.filter(item => item.parentId)) {
 const locked = layoutMap([node('root', null), node('a', 'root', 180, 60, { x: 260, y: 0, positionLocked: true }), node('b', 'root', 180, 60)], 'right');
 assert.equal(locked[1].x, 260);
 assert.equal(locked[1].y, 0);
+const steps = [node('plan', null, 190, 55), node('stages', 'plan', 110, 48)];
+for (let index = 1; index <= 7; index++) {
+  const stage = `stage-${index}`; const definition = `definition-${index}`; const description = `description-${index}`;
+  steps.push(node(stage, 'stages', 80, 34, { text: `Etapa ${index}` }));
+  steps.push(node(definition, stage, 250 + index * 5, 38, { shape: 'underline', text: `Definição da etapa ${index}` }));
+  steps.push(node(description, definition, 260, 45 + index * 4, { shape: 'underline', text: `Objetivo da etapa ${index}` }));
+  for (let child = 1; child <= 3; child++) steps.push(node(`topic-${index}-${child}`, description, 115, 30, { shape: 'underline', text: `${index}.${child} Tópico` }));
+}
+const staged = layoutMap(steps, 'horizontal');
+const stepById = new Map(staged.map(item => [item.id, item]));
+for (let index = 1; index <= 7; index++) {
+  const stage = stepById.get(`stage-${index}`); const definition = stepById.get(`definition-${index}`); const description = stepById.get(`description-${index}`);
+  assert.equal(stage.x, stepById.get('stage-1').x, 'All stage boxes share one column');
+  assert.equal(definition.x, stepById.get('definition-1').x, 'All definition lines start at one column');
+  assert.ok(Math.abs(stage.y + layoutSize(stage).height / 2 - (definition.y + layoutSize(definition).height - 1)) < 2, `Stage ${index} connects to its underline without a vertical kink`);
+  assert.ok(Math.abs(definition.y + layoutSize(definition).height - 1 - (description.y + layoutSize(description).height - 1)) < 2, `Stage ${index} keeps consecutive underlines on one baseline`);
+}
+assert.equal(layoutConflictCount(staged, 'horizontal'), 0, 'Seven aligned stages do not overlap or cross unrelated nodes');
+const drifted = staged.map(item => item.id === 'definition-3' ? { ...item, y: item.y + 8 } : item);
+assert.ok(layoutConflictCount(drifted, 'horizontal') > 0, 'A saved kink in a single underlined connection triggers legacy repair');
+const misaligned = staged.map(item => item.id === 'stage-5' ? { ...item, x: item.x + 9 } : item);
+assert.ok(layoutConflictCount(misaligned, 'horizontal') > 0, 'A saved sibling column drift triggers legacy repair');
 console.log('Layout: subárvores mistas, dimensões grandes e bloqueio de posição OK.');

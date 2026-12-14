@@ -364,7 +364,7 @@ export function packTreeLayout(nodes: MindNode[], layout: LayoutMode, dimensions
     return found;
   };
   const gapFor = (side: BranchDirection) => side === 'right' || side === 'left'
-    ? Math.max(44, spacing.x - 206) : Math.max(44, spacing.y - 68);
+    ? Math.max(64, spacing.x - 206) : Math.max(44, spacing.y - 68);
   // Place each set of siblings after its own parent. The connector controls fit
   // inside the short gap; other branches never widen this branch's connection.
   for (const root of visible.filter(node => !node.parentId && !node.floating)) {
@@ -492,8 +492,21 @@ export function layoutConflictCount(nodes: MindNode[], layout: LayoutMode): numb
     const sa = layoutSize(a), sb = layoutSize(b);
     if (a.x < b.x + sb.width + 12 && a.x + sa.width + 12 > b.x && a.y < b.y + sb.height + 12 && a.y + sa.height + 12 > b.y) conflicts++;
   }
-  if (layout !== 'horizontal') return conflicts;
+  if (layout !== 'horizontal' && layout !== 'right') return conflicts;
   const byId = new Map(visible.map(node => [node.id, node]));
+  const byParent = new Map<string, MindNode[]>();
+  for (const node of visible) if (node.parentId) byParent.set(node.parentId, [...(byParent.get(node.parentId) || []), node]);
+  for (const [parentId, siblings] of byParent) {
+    const parent = byId.get(parentId);
+    if (!parent || parent.branchLayout && !['horizontal', 'right'].includes(parent.branchLayout)) continue;
+    if ((parent.childAlignment || 'left') === 'left' && siblings.length > 1 && siblings.every(node => !node.branchLayout || ['horizontal', 'right'].includes(node.branchLayout)) && siblings.some(node => Math.abs(node.x - siblings[0].x) > 2)) conflicts++;
+    if (siblings.length === 1 && (parent.shape === 'underline' || siblings[0].shape === 'underline')) {
+      const child = siblings[0];
+      const parentY = parent.y + (parent.shape === 'underline' ? layoutSize(parent).height - 1 : layoutSize(parent).height / 2);
+      const childY = child.y + (child.shape === 'underline' ? layoutSize(child).height - 1 : layoutSize(child).height / 2);
+      if (Math.abs(parentY - childY) > 2) conflicts++;
+    }
+  }
   for (const child of visible) {
     const parent = child.parentId && byId.get(child.parentId);
     if (!parent || parent.branchLayout && parent.branchLayout !== 'horizontal') continue;

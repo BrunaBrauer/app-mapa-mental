@@ -33,7 +33,8 @@ try {
   globalThis.fetch = async (_url, options) => {
     called = true;
     const body = JSON.parse(options.body);
-    assert.ok(body.generationConfig.responseFormat.text.schema);
+    assert.equal(body.generationConfig.responseMimeType, 'application/json');
+    assert.ok(body.generationConfig.responseSchema.properties.items);
     return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ items: ['Uma ideia'], summary: 'Resumo' }) }] } }] });
   };
   assert.equal((await POST(request({ action: 'ideas', text: 'Teste' }))).status, 401);
